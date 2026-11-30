@@ -22,9 +22,10 @@ can still run ClipMux and encode on [Modal](/docs/self-host/encoding/modal),
 [RunPod](/docs/self-host/encoding/runpod) or a
 [PC you own](/docs/self-host/encoding/your-pc).
 
-## Two DNS names
+## DNS names
 
-Point two hostnames at the server before you finish setup, for example:
+One name pointing at the server is enough to start. For production, point
+two hostnames at it, for example:
 
 - `video.example.com`, the **public URL**: the dashboard, the API, and where
   browsers send uploads when videos are stored on this server.
@@ -35,7 +36,8 @@ Put the media hostname on a different registrable domain from the public
 URL if you can (`example-media.com` rather than `media.example.com`), so a
 hostile stored file can never reach the dashboard's cookies. You can leave
 the media URL blank to serve playback from the public URL, but that is for
-trying ClipMux out, not for production.
+trying ClipMux out, not for production. No domain at all? See
+[HTTPS without a domain](/docs/self-host/first-run#no-domain).
 
 If you'll encode on Modal or RunPod, the public URL must be reachable from
 the internet: their machines call your server for each job.

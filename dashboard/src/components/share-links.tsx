@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { MoreHorizontalIcon, PlusIcon } from 'lucide-react'
+import { MoreHorizontalIcon, PlusIcon, TriangleAlertIcon } from 'lucide-react'
 import * as React from 'react'
+import { Link } from 'react-router'
 import { type Asset, del, describe, post, type ShareLink } from '@/api'
 import { useConfirm } from '@/components/confirm'
 import { CopyButton, CopyField } from '@/components/copy'
 import { Section } from '@/components/page'
 import { QueryState } from '@/components/query-state'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -32,6 +34,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { count, fullDate } from '@/lib/format'
 import { notify } from '@/lib/notify'
+import { isPlainHttp } from '@/lib/urls'
 import { q } from '@/queries'
 
 // Share links (D104): a page anyone with the link can watch on, without
@@ -56,6 +59,9 @@ export function ShareLinks({ asset: a, app }: { asset: Asset; app?: string | und
   const qc = useQueryClient()
   const confirm = useConfirm()
   const links = useQuery(q.shares(a.id, app))
+  const setup = useQuery(q.setup())
+  const plain =
+    !!setup.data && (isPlainHttp(setup.data.urls.public_url) || isPlainHttp(setup.data.urls.media_url))
   const [creating, setCreating] = React.useState(false)
   const [streaming, setStreaming] = React.useState<ShareLink | null>(null)
   const refresh = () => {
@@ -81,6 +87,15 @@ export function ShareLinks({ asset: a, app }: { asset: Asset; app?: string | und
         </Button>
       }
     >
+      {plain && (
+        <Alert className="mb-3">
+          <TriangleAlertIcon />
+          <AlertDescription>
+            This server's addresses are plain http, so these links won't play in iPhone and Android apps or
+            inside https pages. <Link to="/settings">Set an https address</Link>.
+          </AlertDescription>
+        </Alert>
+      )}
       <QueryState query={links} what="share links" skeleton={<Skeleton className="h-16 w-full" />}>
         {(data) =>
           data.data.length === 0 ? (

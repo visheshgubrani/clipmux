@@ -14,9 +14,10 @@ owner account.
 - A server that meets the [requirements](/docs/self-host/requirements):
   Linux on amd64 or arm64, Docker with Compose v2.
 - Root, or a user in the `docker` group.
-- Two DNS names pointing at the server, for example `video.example.com` and
-  `media.example.com`. You can install before DNS is ready, but you need
-  both names to finish [first run](/docs/self-host/first-run).
+- A DNS name pointing at the server, for example `video.example.com`, and
+  for production a second for playback, such as `media.example.com`. You
+  can install before DNS is ready. No domain? See
+  [HTTPS without a domain](/docs/self-host/first-run#no-domain).
 
 Prefer not to run an installer script? Follow
 [Install with Docker Compose](/docs/self-host/install-options/docker-compose)

@@ -556,3 +556,16 @@ Deferred by [plans/P6-T29-recovery.md](plans/P6-T29-recovery.md):
 - **A restore clears the schema and loads the dump in two transactions**
   (D147). A load that fails leaves the schema empty; the error says so and
   names the safety backup to restore instead.
+
+## HTTPS without a domain (D152, 2026-11-30)
+
+- **No certificate for a bare IP address.** Let's Encrypt has issued IP
+  address certificates (6-day, `shortlived` profile) since January 2026,
+  which would give `https://<ip>` with no domain and no third party. It
+  needs `/_tls/ask` to approve the server's own address (D023 refuses IPs)
+  and Caddy's ACME profile support. Until then the options are a domain,
+  DuckDNS, or sslip.io to try.
+- **Saving an https address that doesn't load locks out new sign-ins** over
+  `http://`, because the session cookie becomes Secure. The session in hand
+  keeps working; otherwise recovery is `CLIPMUX_PUBLIC_URL` in `.env`
+  (first-run docs). No `clipmux admin` command sets the URLs.

@@ -150,6 +150,18 @@ main() {
 	admin=$(sed -n 's/^CLIPMUX_ADMIN_PORT=//p' "$dir/.env")
 	open=$(open_lines "$suffix" "${port:-80} and ${https:-443}")
 	key=$(sed -n 's/^CLIPMUX_SECRETS_KEY=//p' "$dir/.env")
+	# With no domain, sslip.io names for a public address get real
+	# certificates; Let's Encrypt needs ports 80 and 443 for them.
+	sslip_note=
+	ip=$(printf '%s\n' "$open" | sed -n 's|^ *Open: *http://\([0-9.]*\)$|\1|p')
+	if [ -n "$ip" ] && ! private "$ip" && [ "${https:-443}" = 443 ]; then
+		dashed=$(printf '%s' "$ip" | tr . -)
+		sslip_note="
+  No domain yet? Try https://$dashed.sslip.io as the public URL and
+  https://media-$dashed.sslip.io as the media URL. Use your own domain for
+  links you'll share for long: https://clipmux.com/docs/self-host/first-run#no-domain
+"
+	fi
 	alt_note=
 	if [ "${port:-80}" != 80 ] || [ "${https:-443}" != 443 ]; then
 		alt_note="
@@ -166,9 +178,10 @@ main() {
 $open
   Setup token:  ${token:-(not found; run: cd $dir && sudo docker compose logs app | grep setup_token)}
 
-  Create the owner with the token, then set the public URL and the media
-  URL; Caddy gets a certificate for each hostname when it is first visited.
-${alt_note}
+  Create the owner with the token, then set the public URL (the media URL
+  is optional); Caddy gets a certificate for each hostname when it is first
+  visited.
+${sslip_note}${alt_note}
   Secrets key:  $key
   Store this off the host, with your database backups. Without it, the
   stored secrets and every video are lost; see
