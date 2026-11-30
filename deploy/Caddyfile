@@ -11,6 +11,18 @@
 	# The certificate check is for Caddy only.
 	@internal path /_tls/*
 	respond @internal 404
+	# Compress text only: the dashboard, API JSON, playlists and subtitles.
+	# Segments, keys, posters and MP4s pass through with their exact
+	# Content-Length, so byte ranges and delivery's byte counts hold.
+	encode zstd gzip {
+		match {
+			header Content-Type text/*
+			header Content-Type application/json*
+			header Content-Type application/javascript*
+			header Content-Type application/vnd.apple.mpegurl*
+			header Content-Type image/svg+xml*
+		}
+	}
 	reverse_proxy app:8080
 }
 

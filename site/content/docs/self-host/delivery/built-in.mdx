@@ -69,10 +69,31 @@ is involved.
 Files of a private video are marked `private`, so shared caches and CDNs
 don't keep them; files of a public video are marked `public`.
 
-The server also caches routes, signing keys and outputs in memory for 30
-seconds. On one server, a published change (a revoked playback ID or signing
-key, a new output) applies at the next request. A change to the maximum
-token lifetime can take up to 30 seconds.
+The server also caches routes, signing keys, outputs and each output's
+stored master playlist in memory for 30 seconds. On one server, a published
+change (a revoked playback ID or signing key, a new output) applies at the
+next request. A change to the maximum token lifetime can take up to 30
+seconds.
+
+With the one-line install, Caddy compresses playlists, subtitles and the
+dashboard with zstd or gzip. Segments, keys, posters and MP4s go out as
+stored, so byte ranges work.
+
+When videos are stored in S3 or R2 and served by the server, each segment
+costs one read from the bucket: the server already knows every file's size
+from the output's manifest. The bucket's traffic to your server, and your
+server's to viewers, both count against bandwidth.
+
+## Put a CDN in front
+
+Any CDN or caching proxy can sit in front of the media URL. Point it at your
+server, and set the media URL to the CDN's hostname. Public videos are
+marked `public, immutable`, so it caches their segments and serves repeat
+views without your server. Private videos are marked `private` and always
+come from your server, because each viewer's URL carries their own token.
+To cache private videos at the edge too, use
+[Cloudflare edge delivery](/docs/self-host/delivery/cloudflare), which
+checks tokens there.
 
 ## Give playback its own hostname
 

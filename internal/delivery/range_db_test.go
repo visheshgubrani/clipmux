@@ -18,12 +18,28 @@ import (
 	"github.com/visheshgubrani/clipmux/internal/stores"
 )
 
-// countingRangeStore wraps storage.S3 so tests verify HEAD performs zero
-// object-body downloads while real S3 fulfills Range GETs.
+// countingRangeStore wraps storage.S3 so tests count the store calls
+// each request makes while real S3 fulfills them.
 type countingRangeStore struct {
 	*storage.S3
-	mu   sync.Mutex
-	gets int
+	mu          sync.Mutex
+	gets, heads int
+}
+
+func (s *countingRangeStore) Head(ctx context.Context, key string) (storage.Object, error) {
+	s.mu.Lock()
+	s.heads++
+	s.mu.Unlock()
+	return s.S3.Head(ctx, key)
+}
+
+// calls returns and resets the GET and HEAD counts.
+func (s *countingRangeStore) calls() (gets, heads int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	gets, heads = s.gets, s.heads
+	s.gets, s.heads = 0, 0
+	return gets, heads
 }
 
 func (s *countingRangeStore) Get(ctx context.Context, key string) (io.ReadCloser, error) {
@@ -38,12 +54,6 @@ func (s *countingRangeStore) GetRange(ctx context.Context, key string, start, en
 	s.gets++
 	s.mu.Unlock()
 	return s.S3.GetRange(ctx, key, start, end)
-}
-
-func (s *countingRangeStore) getCount() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.gets
 }
 
 func TestS3DeliveryServesRangesHeadersAndHEAD(t *testing.T) {
@@ -104,6 +114,7 @@ func TestS3DeliveryServesRangesHeadersAndHEAD(t *testing.T) {
 	do := func(method, rng string) (*http.Response, string, []analytics.Event) {
 		t.Helper()
 		takeEvents()
+		store.calls()
 		req, _ := http.NewRequest(method, srv.URL+"/p/pid_pub/out_1/audio/seg_00001.m4s", nil)
 		if rng != "" {
 			req.Header.Set("Range", rng)
@@ -123,8 +134,18 @@ func TestS3DeliveryServesRangesHeadersAndHEAD(t *testing.T) {
 	if res.StatusCode != 200 || res.Header.Get("Content-Length") != "11" || res.Header.Get("Accept-Ranges") != "bytes" || body != "" || len(ev) != 0 {
 		t.Fatalf("HEAD: status=%d len=%q ar=%q body=%q ev=%v", res.StatusCode, res.Header.Get("Content-Length"), res.Header.Get("Accept-Ranges"), body, ev)
 	}
-	if store.getCount() != 0 {
-		t.Fatalf("HEAD read %d objects, want 0", store.getCount())
+	if gets, _ := store.calls(); gets != 0 {
+		t.Fatalf("HEAD read %d objects, want 0", gets)
+	}
+
+	// A whole segment, as players fetch them, is one store call: the size
+	// comes from the manifest, not a HEAD.
+	res, body, ev = do(http.MethodGet, "")
+	if res.StatusCode != 200 || res.Header.Get("Content-Length") != "11" || body != "0123456789A" || len(ev) != 1 || ev[0].Bytes != 11 {
+		t.Fatalf("GET: status=%d len=%q body=%q ev=%v", res.StatusCode, res.Header.Get("Content-Length"), body, ev)
+	}
+	if gets, heads := store.calls(); gets != 1 || heads != 0 {
+		t.Fatalf("GET made %d GETs and %d HEADs, want 1 and 0", gets, heads)
 	}
 
 	// 206 from byte 0 counts watch time + range bytes only.
@@ -134,6 +155,9 @@ func TestS3DeliveryServesRangesHeadersAndHEAD(t *testing.T) {
 	}
 	if len(ev) != 1 || ev[0].Bytes != 4 || ev[0].WatchSeconds != 6 {
 		t.Fatalf("GET 0-3 analytics = %+v, want 4 bytes & 6 s", ev)
+	}
+	if gets, heads := store.calls(); gets != 1 || heads != 0 {
+		t.Fatalf("GET 0-3 made %d GETs and %d HEADs, want 1 and 0", gets, heads)
 	}
 
 	// 206 after byte 0 counts range bytes only, zero watch time.
@@ -149,6 +173,9 @@ func TestS3DeliveryServesRangesHeadersAndHEAD(t *testing.T) {
 	res, _, ev = do(http.MethodGet, "bytes=99-")
 	if res.StatusCode != 416 || res.Header.Get("Content-Range") != "bytes */11" || len(ev) != 0 {
 		t.Fatalf("GET 99-: status=%d cr=%q ev=%v", res.StatusCode, res.Header.Get("Content-Range"), ev)
+	}
+	if gets, heads := store.calls(); gets != 0 || heads != 0 {
+		t.Fatalf("GET 99- made %d GETs and %d HEADs, want none", gets, heads)
 	}
 
 	// Multi-range falls back to full 200 with Content-Length.

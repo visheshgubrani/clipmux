@@ -99,11 +99,18 @@ func OpenS3(opts S3Options) (*S3, error) {
 	}, nil
 }
 
+// s3IdleConnsPerHost bounds the idle connections kept to one store.
+const s3IdleConnsPerHost = 128
+
 // boundedClient bounds connecting and waiting for headers, so a stalled
 // store can't hold a request forever; bodies are bounded by the caller's
-// context (D016's idle watchdog applies to workers, not here).
+// context (D016's idle watchdog applies to workers, not here). It keeps
+// enough idle connections to the store for concurrent viewers to reuse,
+// rather than Go's default of two, which re-handshakes TLS under load.
 func boundedClient() *http.Client {
 	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.MaxIdleConns = 256
+	t.MaxIdleConnsPerHost = s3IdleConnsPerHost
 	t.DialContext = (&net.Dialer{Timeout: 10 * time.Second}).DialContext
 	t.TLSHandshakeTimeout = 10 * time.Second
 	t.ResponseHeaderTimeout = 60 * time.Second
