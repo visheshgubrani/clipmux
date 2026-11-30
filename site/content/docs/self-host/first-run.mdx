@@ -13,8 +13,9 @@ sample video. It takes a few minutes.
 
 - ClipMux installed and running. See [Install with one line](/docs/self-host/install).
 - The setup token the installer printed.
-- Your two DNS names, for example `video.example.com` and
-  `media.example.com`, pointing at the server.
+- A DNS name pointing at the server, for example `video.example.com`, and
+  for production a second one for playback, such as `media.example.com`.
+  No domain? See [HTTPS without a domain](#no-domain).
 
 ## Set up the instance
 
@@ -43,12 +44,18 @@ The next page, **Where will people reach ClipMux?**, asks for two URLs:
 
 - **Public URL**: where browsers and apps reach the dashboard and the API,
   for example `https://video.example.com`.
-- **Media URL**: where videos play from, for example
+- **Media URL**: optional. Where videos play from, for example
   `https://media.example.com`. Leave it blank to use the public URL.
 
 Write both with `https://`. Caddy gets a certificate for each hostname the
-first time someone visits it, so open `https://video.example.com` once
-you've saved, and sign in there.
+first time someone visits it, so once you've saved, the page offers to open
+`https://video.example.com`: sign in there. From then on, signing in needs
+https, so the `http://` address only keeps the session you already have.
+
+An `http://` address other than localhost works, but the page warns you:
+websites on https, and iPhone and Android apps, refuse to play video from
+it. Opened at `http://` and a public IPv4 address, the page also offers
+sslip.io names for it; see [HTTPS without a domain](#no-domain).
 
 You can keep `localhost` to try things out, but while the public URL is
 loopback, apps can't get API keys: upload URLs and playback URLs would point
@@ -112,6 +119,13 @@ failure in playback at [delivery](/docs/self-host/delivery/built-in).
 
 If you get locked out:
 
+- **Saved an https address that doesn't load:** add
+  `CLIPMUX_PUBLIC_URL=http://<the server's address>` to `/opt/clipmux/.env`
+  and run `sudo docker compose up -d` there. The URL is written at start,
+  so you can sign in at the http address, set the right one under
+  **Settings**, then remove the line and run `sudo docker compose up -d`
+  again so the fields are editable.
+
 - **Lost the authenticator and the recovery codes:**
   `cd /opt/clipmux && sudo docker compose exec app clipmux admin reset-totp`
   turns off two-factor sign-in.
@@ -140,3 +154,32 @@ If you get locked out:
 - [Back up and restore](/docs/self-host/operate/backups): copy the secrets
   key off the server first
 - [Quickstart](/docs/build/quickstart)
+
+## HTTPS without a domain [#no-domain]
+
+Sharing needs https: an `http://` video won't play inside an https page,
+and iPhone and Android apps refuse it. Browsers and players also refuse a
+self-signed certificate, so the certificate has to come from a public
+authority like Let's Encrypt, which Caddy uses. That needs a name, but not
+necessarily one you buy:
+
+- **Your own domain** is the way to run ClipMux for real. A cheap one is
+  enough. Point a name at the server, or two for a separate media URL.
+- **[DuckDNS](https://www.duckdns.org)** gives a free name such as
+  `yourname.duckdns.org`. Point it at the server's address and use
+  `https://yourname.duckdns.org` as the public URL. DuckDNS is on the
+  Public Suffix List, so your name gets its own certificate limits and is
+  isolated from other DuckDNS users' sites.
+- **[sslip.io](https://sslip.io)** names resolve to the address written in
+  them, so `https://203-0-113-7.sslip.io` reaches `203.0.113.7` with no
+  account. The setup page offers them when you open it at a public IPv4
+  address. Use them to try HTTPS: links break if the server's address
+  changes, and every sslip.io user shares one Let's Encrypt quota, so a
+  certificate is occasionally refused for a while.
+
+Whichever you pick, ports 80 and 443 must reach the server, and the
+installer's ports must be the defaults: Let's Encrypt checks the name on
+port 80 or 443.
+
+Tunnels such as Tailscale Funnel limit bandwidth and aren't meant to serve
+video to the public.
