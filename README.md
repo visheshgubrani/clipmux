@@ -267,16 +267,10 @@ The [Build docs](https://clipmux.com/docs/build) are the path through it, starti
 
 ## How it works
 
-```mermaid
-flowchart LR
-    Apps["Your apps<br/>dashboard · CLI"] -->|API| Core
-    Core["<b>clipmux serve</b><br/>Postgres: assets, outputs,<br/>playback IDs, job queue"]
-    Core -->|leases jobs| Exec["<b>Executors</b><br/>built-in worker · PC agent<br/>Modal · RunPod"]
-    Exec -->|encrypted outputs| Store[("<b>Storage</b><br/>filesystem · S3 · R2")]
-    Apps -.->|upload parts| Store
-    Store --> Deliver["<b>Delivery</b><br/>built-in handler<br/>or Cloudflare Worker"]
-    Deliver -->|signed HLS| Viewers["Viewers"]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/how-it-works-dark.png">
+  <img alt="How ClipMux works: apps call the API on clipmux serve and upload parts straight to storage; executors lease jobs without storage credentials and write encrypted HLS to storage; delivery serves signed HLS to viewers even if the control plane is down." src="docs/assets/how-it-works-light.png">
+</picture>
 
 - **Ingest, compute and delivery share data, not calls.** Each reads and
   writes the data model in Postgres; side effects outside it run from outbox

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>How ClipMux Works</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Archivo:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:  #f5f5f7;
+      --color-ink:    #18171e;
+      --color-muted:  #5b5a65;
+      --color-accent: #6d28d9;
+      --font-sans:    'Archivo', system-ui, sans-serif;
+      --font-serif:   'Instrument Serif', 'Noto Serif', serif;
+      --font-mono:    'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Architecture · ClipMux</p>
+    <h1>How ClipMux Works</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 960 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="how-it-works-title how-it-works-desc">
+        <title id="how-it-works-title">How ClipMux Works</title>
+        <desc id="how-it-works-desc">Apps send API calls to clipmux serve and upload parts straight to storage; executors lease jobs without storage credentials and write encrypted HLS to storage; delivery serves signed HLS to viewers even if the control plane is down.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#5b5a65"/>
+          </marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#6d28d9"/>
+          </marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/>
+          </marker>
+        </defs>
+
+        <!-- Clean paper background -->
+        <rect width="100%" height="100%" fill="#f5f5f7"/>
+
+        <!-- Zones (drawn behind arrows and nodes) -->
+        <rect x="340" y="76" width="580" height="148" rx="8" fill="rgba(24,23,30,0.02)" stroke="rgba(24,23,30,0.10)" stroke-width="0.8"/>
+        <text x="418" y="89" fill="#6b6a75" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">CONTROL &amp; COMPUTE</text>
+
+        <rect x="40" y="340" width="548" height="148" rx="8" fill="rgba(24,23,30,0.02)" stroke="rgba(24,23,30,0.10)" stroke-width="0.8"/>
+        <text x="424" y="353" fill="#6b6a75" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">STORAGE &amp; DELIVERY</text>
+
+        <!-- Arrows and labels (drawn before nodes) -->
+        <!-- 1. Your apps -> clipmux serve -->
+        <line x1="244" y1="158" x2="356" y2="158" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <rect x="284" y="138" width="32" height="12" rx="2" fill="#f5f5f7"/>
+        <text x="300" y="147" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">API</text>
+
+        <!-- 2. Your apps -.-> Storage (direct multipart upload) -->
+        <line x1="120" y1="204" x2="120" y2="372" stroke="#2e5aa8" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow-link)"/>
+        <rect x="128" y="236" width="84" height="12" rx="2" fill="#f5f5f7"/>
+        <text x="170" y="245" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">UPLOAD PARTS</text>
+
+        <!-- 3. clipmux serve -> Executors -->
+        <line x1="572" y1="158" x2="688" y2="158" stroke="#5b5a65" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="592" y="138" width="76" height="12" rx="2" fill="#f5f5f7"/>
+        <text x="630" y="147" fill="#6b6a75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">LEASES JOBS</text>
+
+        <!-- 4. Executors -> Storage (orthogonal elbow path) -->
+        <path d="M 796,208 V 276 Q 796,284 788,284 H 188 Q 180,284 180,292 V 372"
+              fill="none" stroke="#5b5a65" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="416" y="264" width="96" height="12" rx="2" fill="#f5f5f7"/>
+        <text x="464" y="273" fill="#6b6a75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ENCRYPTED HLS</text>
+
+        <!-- 5. Storage -> Delivery -->
+        <line x1="244" y1="422" x2="356" y2="422" stroke="#5b5a65" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- 6. Delivery -> Viewers (focal accent path) -->
+        <line x1="572" y1="422" x2="688" y2="422" stroke="#6d28d9" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+        <rect x="594" y="402" width="72" height="12" rx="2" fill="#f5f5f7"/>
+        <text x="630" y="411" fill="#6d28d9" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SIGNED HLS</text>
+
+        <!-- Nodes (opaque paper mask + styled box + tag + name + sublabels) -->
+        <!-- Node 1: Your apps (input) -->
+        <rect x="56" y="112" width="188" height="92" rx="6" fill="#f5f5f7"/>
+        <rect x="56" y="112" width="188" height="92" rx="6" fill="rgba(91,90,101,0.08)" stroke="#6b6a75" stroke-width="1"/>
+        <rect x="64" y="120" width="44" height="12" rx="2" fill="none" stroke="rgba(107,106,117,0.45)" stroke-width="0.8"/>
+        <text x="86" y="128.5" fill="#5b5a65" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">CLIENT</text>
+        <text x="150" y="156" fill="#18171e" font-size="12" font-weight="600" font-family="'Archivo', system-ui, sans-serif" text-anchor="middle">Your apps</text>
+        <text x="150" y="176" fill="#5b5a65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">dashboard · CLI</text>
+
+        <!-- Node 2: clipmux serve (focal) -->
+        <rect x="356" y="108" width="216" height="100" rx="6" fill="#f5f5f7"/>
+        <rect x="356" y="108" width="216" height="100" rx="6" fill="rgba(109,40,217,0.08)" stroke="#6d28d9" stroke-width="1.2"/>
+        <rect x="364" y="116" width="84" height="12" rx="2" fill="none" stroke="rgba(109,40,217,0.40)" stroke-width="0.8"/>
+        <text x="406" y="124.5" fill="#6d28d9" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">CONTROL PLANE</text>
+        <text x="464" y="152" fill="#18171e" font-size="12" font-weight="600" font-family="'Archivo', system-ui, sans-serif" text-anchor="middle">clipmux serve</text>
+        <text x="464" y="172" fill="#5b5a65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Postgres: assets, outputs</text>
+        <text x="464" y="186" fill="#5b5a65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">playback IDs · job queue</text>
+
+        <!-- Node 3: Executors (backend) -->
+        <rect x="688" y="108" width="216" height="100" rx="6" fill="#f5f5f7"/>
+        <rect x="688" y="108" width="216" height="100" rx="6" fill="#ffffff" stroke="#18171e" stroke-width="1"/>
+        <rect x="696" y="116" width="52" height="12" rx="2" fill="none" stroke="rgba(24,23,30,0.35)" stroke-width="0.8"/>
+        <text x="722" y="124.5" fill="#5b5a65" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">COMPUTE</text>
+        <text x="796" y="152" fill="#18171e" font-size="12" font-weight="600" font-family="'Archivo', system-ui, sans-serif" text-anchor="middle">Executors</text>
+        <text x="796" y="172" fill="#5b5a65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">built-in worker · PC agent</text>
+        <text x="796" y="186" fill="#5b5a65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Modal · RunPod</text>
+
+        <!-- Node 4: Storage (store) -->
+        <rect x="56" y="372" width="188" height="100" rx="6" fill="#f5f5f7"/>
+        <rect x="56" y="372" width="188" height="100" rx="6" fill="rgba(24,23,30,0.05)" stroke="#5b5a65" stroke-width="1"/>
+        <rect x="64" y="380" width="40" height="12" rx="2" fill="none" stroke="rgba(91,90,101,0.40)" stroke-width="0.8"/>
+        <text x="84" y="388.5" fill="#5b5a65" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">STORE</text>
+        <text x="150" y="420" fill="#18171e" font-size="12" font-weight="600" font-family="'Archivo', system-ui, sans-serif" text-anchor="middle">Storage</text>
+        <text x="150" y="440" fill="#5b5a65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">filesystem · S3 · R2</text>
+
+        <!-- Node 5: Delivery (backend) -->
+        <rect x="356" y="372" width="216" height="100" rx="6" fill="#f5f5f7"/>
+        <rect x="356" y="372" width="216" height="100" rx="6" fill="#ffffff" stroke="#18171e" stroke-width="1"/>
+        <rect x="364" y="380" width="56" height="12" rx="2" fill="none" stroke="rgba(24,23,30,0.35)" stroke-width="0.8"/>
+        <text x="392" y="388.5" fill="#5b5a65" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">DELIVERY</text>
+        <text x="464" y="416" fill="#18171e" font-size="12" font-weight="600" font-family="'Archivo', system-ui, sans-serif" text-anchor="middle">Delivery</text>
+        <text x="464" y="436" fill="#5b5a65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">built-in handler</text>
+        <text x="464" y="450" fill="#5b5a65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">or Cloudflare Worker</text>
+
+        <!-- Node 6: Viewers (input) -->
+        <rect x="688" y="376" width="216" height="92" rx="6" fill="#f5f5f7"/>
+        <rect x="688" y="376" width="216" height="92" rx="6" fill="rgba(91,90,101,0.08)" stroke="#6b6a75" stroke-width="1"/>
+        <rect x="696" y="384" width="56" height="12" rx="2" fill="none" stroke="rgba(107,106,117,0.45)" stroke-width="0.8"/>
+        <text x="724" y="392.5" fill="#5b5a65" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">PLAYBACK</text>
+        <text x="796" y="420" fill="#18171e" font-size="12" font-weight="600" font-family="'Archivo', system-ui, sans-serif" text-anchor="middle">Viewers</text>
+        <text x="796" y="440" fill="#5b5a65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">HLS players</text>
+
+        <!-- Editorial italic-serif callouts (max 2, placed in outer margins) -->
+        <text x="904" y="52" fill="#18171e" font-size="14" font-style="italic" font-family="'Instrument Serif', 'Noto Serif', serif" text-anchor="end">no storage creds on workers</text>
+        <path d="M 820,58 Q 814,82 812,108" fill="none" stroke="rgba(24,23,30,0.40)" stroke-width="1" stroke-dasharray="4,3"/>
+        <circle cx="812" cy="108" r="2" fill="#18171e"/>
+
+        <text x="904" y="512" fill="#18171e" font-size="14" font-style="italic" font-family="'Instrument Serif', 'Noto Serif', serif" text-anchor="end">playback works if core is down</text>
+        <path d="M 732,506 Q 636,506 552,472" fill="none" stroke="rgba(24,23,30,0.40)" stroke-width="1" stroke-dasharray="4,3"/>
+        <circle cx="552" cy="472" r="2" fill="#18171e"/>
+
+        <!-- Legend strip (bottom 60px) -->
+        <line x1="40" y1="540" x2="920" y2="540" stroke="rgba(24,23,30,0.12)" stroke-width="0.8"/>
+        <text x="40" y="571" fill="#5b5a65" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">LEGEND</text>
+
+        <rect x="140" y="562" width="16" height="12" rx="3" fill="rgba(109,40,217,0.08)" stroke="#6d28d9" stroke-width="1.2"/>
+        <text x="164" y="571" fill="#5b5a65" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace">Control plane</text>
+
+        <rect x="324" y="562" width="16" height="12" rx="3" fill="rgba(24,23,30,0.05)" stroke="#5b5a65" stroke-width="1"/>
+        <text x="348" y="571" fill="#5b5a65" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace">Shared storage</text>
+
+        <line x1="520" y1="568" x2="552" y2="568" stroke="#2e5aa8" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow-link)"/>
+        <text x="560" y="571" fill="#5b5a65" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace">Direct upload</text>
+
+        <line x1="712" y1="568" x2="744" y2="568" stroke="#6d28d9" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+        <text x="752" y="571" fill="#5b5a65" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace">Signed HLS</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>
