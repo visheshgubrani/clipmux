@@ -15,7 +15,6 @@ package delivery
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -200,7 +199,8 @@ func (h *Handler) respond(w http.ResponseWriter, r *http.Request, token string, 
 		h.master(w, r, store, route.AssetID, current, trks)
 	case p == "poster.jpg":
 		// Unpinned: it follows the current output, so it can't be immutable.
-		if out, err := h.cache.output(ctx, q, current); err != nil || !out.lists("poster.jpg") {
+		out, err := h.cache.output(ctx, q, current)
+		if err != nil || !out.lists("poster.jpg") {
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				h.fail(w, "output", err)
 				return
@@ -208,7 +208,7 @@ func (h *Handler) respond(w http.ResponseWriter, r *http.Request, token string, 
 			notFound(w)
 			return
 		}
-		h.object(w, r, store, route.AssetID, current, "poster.jpg", route.Policy, "max-age=300")
+		h.object(w, r, store, route.AssetID, current, "poster.jpg", out.files["poster.jpg"], route.Policy, "max-age=300")
 	case strings.HasPrefix(p, "tracks/"):
 		// Before the output lookup, which would take "tracks" for an
 		// output. A thumbnail token never reads a track.
@@ -248,7 +248,7 @@ func (h *Handler) respond(w http.ResponseWriter, r *http.Request, token string, 
 			notFound(w)
 			return
 		}
-		h.object(w, r, store, route.AssetID, outputID, rest, route.Policy, "max-age=31536000, immutable")
+		h.object(w, r, store, route.AssetID, outputID, rest, out.files[rest], route.Policy, "max-age=31536000, immutable")
 	}
 }
 
@@ -275,8 +275,7 @@ func (h *Handler) authorize(ctx context.Context, q *db.Queries, route db.GetRout
 	if key.ProjectID != route.ProjectID || (key.AppID.Valid && key.AppID.String != route.AppID) {
 		return grant{}, http.StatusForbidden
 	}
-	pub, err := tokens.ParsePublicKey(key.PublicKeyPem)
-	if err != nil || tok.Verify(pub) != nil {
+	if key.pub == nil || tok.Verify(key.pub) != nil {
 		return grant{}, http.StatusForbidden
 	}
 	c, now := tok.Claims, h.Now()
@@ -362,13 +361,7 @@ func kindOf(p string) (kind, rendition, outputID string) {
 // one, so its video segments add no watch time.
 func (h *Handler) hasAudio(ctx context.Context, outputID string) bool {
 	out, err := h.cache.output(ctx, db.New(h.pool), outputID)
-	if err != nil {
-		return true
-	}
-	var m struct {
-		Audio bool `json:"audio"`
-	}
-	return json.Unmarshal(out.Manifest, &m) != nil || m.Audio
+	return err != nil || out.audio
 }
 
 // countingWriter counts the body bytes sent and keeps the status.
@@ -410,13 +403,7 @@ func (w *countingWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter 
 // every URI, so relative URLs resolve to .../{playback_id}/{output_id}/...
 // with the token still in the path.
 func (h *Handler) master(w http.ResponseWriter, r *http.Request, store storage.Storage, assetID, outputID string, trks []db.ListServableTracksRow) {
-	rc, err := store.Get(r.Context(), "media/"+assetID+"/"+outputID+"/master.m3u8")
-	if err != nil {
-		h.fail(w, "master", err)
-		return
-	}
-	defer rc.Close()
-	raw, err := io.ReadAll(io.LimitReader(rc, 1<<20))
+	raw, err := h.cache.master(r.Context(), store, assetID, outputID)
 	if err != nil {
 		h.fail(w, "master", err)
 		return
@@ -429,7 +416,7 @@ func (h *Handler) master(w http.ResponseWriter, r *http.Request, store storage.S
 			subs = append(subs, Subtitles{ID: t.ID, Name: t.Name.String, Language: t.Language.String})
 		}
 	}
-	_, _ = io.WriteString(w, Master(string(raw), outputID, subs))
+	_, _ = io.WriteString(w, Master(raw, outputID, subs))
 }
 
 // Subtitles is a subtitles track the master lists.
@@ -630,8 +617,10 @@ func parseRange(header string, size int64) (start, end int64, ok, unsatisfiable 
 }
 
 // object streams one stored file of an output, if the grammar and the
-// extension allowlist permit it.
-func (h *Handler) object(w http.ResponseWriter, r *http.Request, store storage.Storage, assetID, outputID, rel, policy, cache string) {
+// extension allowlist permit it. size is the manifest's, checked against
+// storage at commit; with it a GET from a range-reading store is one store
+// call. Zero means unknown, and HEAD asks the store.
+func (h *Handler) object(w http.ResponseWriter, r *http.Request, store storage.Storage, assetID, outputID, rel string, size int64, policy, cache string) {
 	ctype, ok := contentTypes[path.Ext(rel)]
 	if !ok || rel == "manifest.json" || !media.ValidOutputPath(rel) {
 		notFound(w)
@@ -648,26 +637,29 @@ func (h *Handler) object(w http.ResponseWriter, r *http.Request, store storage.S
 	w.Header().Set("Cache-Control", scope+", "+cache)
 
 	if rr, ok := store.(rangeReader); ok {
-		obj, err := store.Head(r.Context(), key)
-		if errors.Is(err, storage.ErrNotFound) {
-			notFound(w)
-			return
-		}
-		if err != nil {
-			h.fail(w, "object", err)
-			return
+		if size <= 0 || r.Method == http.MethodHead {
+			obj, err := store.Head(r.Context(), key)
+			if errors.Is(err, storage.ErrNotFound) {
+				notFound(w)
+				return
+			}
+			if err != nil {
+				h.fail(w, "object", err)
+				return
+			}
+			size = obj.Size
 		}
 		w.Header().Set("Accept-Ranges", "bytes")
 		if rng := r.Header.Get("Range"); rng != "" {
-			start, end, ok, unsatisfiable := parseRange(rng, obj.Size)
+			start, end, ok, unsatisfiable := parseRange(rng, size)
 			if unsatisfiable {
-				w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", obj.Size))
+				w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", size))
 				w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
 				return
 			}
 			if ok {
 				length := end - start + 1
-				w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, obj.Size))
+				w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
 				w.Header().Set("Content-Length", strconv.FormatInt(length, 10))
 				if r.Method == http.MethodHead {
 					w.WriteHeader(http.StatusPartialContent)
@@ -688,7 +680,7 @@ func (h *Handler) object(w http.ResponseWriter, r *http.Request, store storage.S
 				return
 			}
 		}
-		w.Header().Set("Content-Length", strconv.FormatInt(obj.Size, 10))
+		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 		if r.Method == http.MethodHead {
 			w.WriteHeader(http.StatusOK)
 			return

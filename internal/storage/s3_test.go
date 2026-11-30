@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"io"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -53,5 +54,17 @@ func TestS3GetRangeReadsInclusiveByteSlice(t *testing.T) {
 	}
 	if length != 5 || string(got) != "gment" {
 		t.Fatalf("GetRange(2, 6) = %d bytes %q, want 5 bytes %q", length, string(got), "gment")
+	}
+}
+
+// Delivery from S3 keeps one connection per concurrent segment; Go's
+// default of two idle connections per host re-handshakes TLS under load.
+func TestS3ClientKeepsConnectionsForConcurrentViewers(t *testing.T) {
+	tr, ok := boundedClient().Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("transport is %T", boundedClient().Transport)
+	}
+	if tr.MaxIdleConnsPerHost < 64 {
+		t.Fatalf("MaxIdleConnsPerHost = %d, want at least 64", tr.MaxIdleConnsPerHost)
 	}
 }

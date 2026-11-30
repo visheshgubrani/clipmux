@@ -2,19 +2,23 @@ package delivery
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"encoding/json"
 	"errors"
+	"io"
 	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/visheshgubrani/clipmux/internal/db"
+	"github.com/visheshgubrani/clipmux/internal/storage"
+	"github.com/visheshgubrani/clipmux/internal/tokens"
 )
 
 // cache keeps what every segment request reads, so a request costs no
 // query (D072): each playback ID's route, each signing key, and each served
-// output. Entries live RouteTTL (UnknownTTL for an ID that doesn't exist),
+// output; and no store read for a master playlist already served. Entries live RouteTTL (UnknownTTL for an ID that doesn't exist),
 // and every change the Cloudflare Worker would have to see drops them at
 // once, because it already goes through route publication: Invalidate runs
 // when route_sync rows are confirmed, InvalidateKeys when _keys.json is.
@@ -27,10 +31,13 @@ type cache struct {
 	// stored, so a slow read can't put back what was just dropped.
 	gen     uint64
 	routes  map[string]cached[db.GetRouteRow]
-	keys    map[string]cached[db.SigningKey]
+	keys    map[string]cached[signingKey]
 	outputs map[string]cached[servedOutput]
 	// tracks are each asset's servable tracks, by asset ID.
 	tracks map[string]cached[[]db.ListServableTracksRow]
+	// masters are outputs' stored master playlists, by output ID. An
+	// output's files never change, so only the TTL drops them.
+	masters map[string]cached[string]
 	// onLookup, when set, is told each lookup's table and whether it hit
 	// (clipmux_delivery_cache_lookups_total).
 	onLookup func(table string, hit bool)
@@ -57,7 +64,8 @@ func newCache(now func() time.Time) *cache {
 
 func (c *cache) clear() {
 	c.routes = map[string]cached[db.GetRouteRow]{}
-	c.keys = map[string]cached[db.SigningKey]{}
+	c.keys = map[string]cached[signingKey]{}
+	c.masters = map[string]cached[string]{}
 	c.outputs = map[string]cached[servedOutput]{}
 	c.tracks = map[string]cached[[]db.ListServableTracksRow]{}
 }
@@ -106,20 +114,53 @@ func (c *cache) route(ctx context.Context, q *db.Queries, pid string) (db.GetRou
 		func() (db.GetRouteRow, error) { return q.GetRoute(ctx, pid) })
 }
 
-func (c *cache) signingKey(ctx context.Context, q *db.Queries, kid string) (db.SigningKey, error) {
-	return lookup(c, "signing_key", func() map[string]cached[db.SigningKey] { return c.keys }, kid,
-		func() (db.SigningKey, error) { return q.GetSigningKey(ctx, kid) })
+// signingKey is a signing key and its parsed public key, nil when the
+// stored PEM doesn't parse.
+type signingKey struct {
+	db.SigningKey
+	pub *ecdsa.PublicKey
+}
+
+func (c *cache) signingKey(ctx context.Context, q *db.Queries, kid string) (signingKey, error) {
+	return lookup(c, "signing_key", func() map[string]cached[signingKey] { return c.keys }, kid,
+		func() (signingKey, error) {
+			k, err := q.GetSigningKey(ctx, kid)
+			if err != nil {
+				return signingKey{}, err
+			}
+			pub, _ := tokens.ParsePublicKey(k.PublicKeyPem) // nil verifies nothing
+			return signingKey{SigningKey: k, pub: pub}, nil
+		})
+}
+
+// master returns an output's stored master playlist.
+func (c *cache) master(ctx context.Context, store storage.Storage, assetID, outputID string) (string, error) {
+	return lookup(c, "master", func() map[string]cached[string] { return c.masters }, outputID,
+		func() (string, error) {
+			rc, err := store.Get(ctx, "media/"+assetID+"/"+outputID+"/master.m3u8")
+			if err != nil {
+				return "", err
+			}
+			defer rc.Close()
+			raw, err := io.ReadAll(io.LimitReader(rc, 1<<20))
+			return string(raw), err
+		})
 }
 
 // servedOutput is an output and the files its manifest lists, which are
-// all delivery serves of it (D124).
+// all delivery serves of it (D124), with their sizes (checked against
+// storage at commit), and whether it has an audio rendition.
 type servedOutput struct {
 	db.Output
-	files map[string]bool
+	files map[string]int64
+	audio bool
 }
 
 // lists reports whether the output's manifest lists rel.
-func (o servedOutput) lists(rel string) bool { return o.files[rel] }
+func (o servedOutput) lists(rel string) bool {
+	_, ok := o.files[rel]
+	return ok
+}
 
 func (c *cache) output(ctx context.Context, q *db.Queries, id string) (servedOutput, error) {
 	return lookup(c, "output", func() map[string]cached[servedOutput] { return c.outputs }, id,
@@ -130,17 +171,21 @@ func (c *cache) output(ctx context.Context, q *db.Queries, id string) (servedOut
 			}
 			// A writing output's manifest is empty, and a committed one was
 			// verified; one that doesn't parse lists nothing.
+			// It counts as having audio, so its video segments add no
+			// watch time.
 			var m struct {
+				Audio bool `json:"audio"`
 				Files []struct {
 					Path string `json:"path"`
+					Size int64  `json:"size"`
 				} `json:"files"`
 			}
-			_ = json.Unmarshal(out.Manifest, &m)
-			files := make(map[string]bool, len(m.Files))
+			err = json.Unmarshal(out.Manifest, &m)
+			files := make(map[string]int64, len(m.Files))
 			for _, f := range m.Files {
-				files[f.Path] = true
+				files[f.Path] = f.Size
 			}
-			return servedOutput{Output: out, files: files}, nil
+			return servedOutput{Output: out, files: files, audio: err != nil || m.Audio}, nil
 		})
 }
 
@@ -172,7 +217,7 @@ func (h *Handler) InvalidateKeys() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.gen++
-	c.keys = map[string]cached[db.SigningKey]{}
+	c.keys = map[string]cached[signingKey]{}
 }
 
 // OnCacheLookup reports every cache lookup, by table and whether it hit.
