@@ -24,7 +24,7 @@
 # toolchain/check_layers.sh checks it (install.yml, image.yml).
 
 # ── Bases ───────────────────────────────────────────────────────────────────
-FROM ubuntu:24.04@sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289 AS base
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS base
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # ── Each tool's pins, cut out of versions.env ───────────────────────────────
@@ -116,7 +116,7 @@ RUN --mount=type=bind,source=toolchain/fetch_speech_models.sh,target=/tc/fetch_s
     bash /tc/fetch_speech_models.sh /models && chmod 0644 /models/* && touch -d @0 /models /models/*
 
 # ── The dashboard (embedded in the binary) ──────────────────────────────────
-FROM node:24@sha256:9d266751ca3d7fdbe651c878ffd5ad0a42fed49a18c283509267c97f025b7496 AS web
+FROM node:26@sha256:92161bd46fb90ae229ff170d73c37f231bb152f52d2264b72b8ac5d00c760f21 AS web
 WORKDIR /src
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
@@ -130,7 +130,7 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
     && mkdir -p internal/web/dist && pnpm --filter "@clipmux/dashboard..." run build
 
 # ── The Go binary ────────────────────────────────────────────────────────────
-FROM golang:1.27@sha256:205c7636d74e0ffbe3d007162df7d74f859f5a8c8322dfb9f907977686c126cf AS build
+FROM golang:1.27@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 # A layer of its own (no cache mount), so the build cache in the registry
